@@ -1,0 +1,2072 @@
+# 🏗️ PLAN MAESTRO COMPLETO — Signalstrading
+## Tu guía de supervivencia para construir una app de señales profesional desde cero
+
+> **Lema del proyecto:** "Primero que funcione. Luego que escale. Después que brille."
+>
+> **Si te pierdes:** Lee este documento desde el inicio, encuentra tu fase actual por el emoji de estado, y continúa exactamente donde lo dejaste.
+
+
+-------------------Notas sueltas a observar------------
+
+> Crear carpetas faltantes: news/, charts/, admin/, signals/data/datasources/{remote,local}/, core/config/
+
+
+>
+ > Puntos Críticos a Observar (Basado en el Plan Maestro)
+> El Motor TP/SL (Fase 5): Como bien mencionas, es el corazón del sistema. La implementación en Firebase Functions usando un cron cada 5 minutos es eficiente para un MVP. Sin embargo, para Forex (donde los pips se mueven rápido), podrías considerar en el futuro el uso de Webhooks de proveedores de datos si necesitas una ejecución de "baja latencia".
+
+> Seguridad de Firestore: Las reglas que definiste en la Fase 3.5 son vitales. Asegúrate de que el campo role en el documento del usuario no sea editable por el propio usuario (solo lectura para el usuario, escritura solo vía Admin SDK o Functions) para evitar que alguien se auto-asigne el rol de admin.
+ >NO están en tu plan todavía
+
+> Estas tres sí son valiosas y vale agregarlas:
+> 1. Descripciones de señales como HTML rico, no texto plano. Tenían flutter_widget_from_html_core. Significa que el admin escribía análisis completos con formato, negritas, imágenes embebidas. Eso hace que cada señal se vea profesional. En tu SignalEntity el campo description debería renderizar Markdown o HTML, no solo Text(signal.description).
+
+> 2. Subida de imagen por señal. Tenían image_picker + image_cropper + image_compress. El admin adjuntaba una captura del gráfico a cada señal. Eso es un feature que tus usuarios esperan si conocen el original. Ya está mencionado en el Plan Maestro en la Fase 8 como "opcional", pero vale subirle la prioridad.
+> 3. Compresión de imágenes antes de subir. Detalle técnico pequeño pero importante: comprimir la imagen en el dispositivo antes de subirla a Firebase Storage. El original lo hacía. Ahorra costos de storage y hace la carga más rápida para el admin.
+
+--------------------fin de las notas sueltas-------------------- 
+
+
+---
+
+## 📊 ESTADO DEL PROYECTO (actualiza esto siempre)
+
+```
+Última actualización: _______________
+Fase actual: FASE 0 — Setup
+Próximo ítem: [ ] 0.1 Crear proyecto Flutter
+---
+
+## 🗺️ MAPA COMPLETO DEL SISTEMA
+
+Antes de escribir una sola línea de código, necesitas entender las 5 capas de tu sistema:
+
+```
+┌─────────────────────────────────────────────────────────┐
+│  CAPA 5: ADMIN PANEL (Web — React o Flutter Web)        │
+│  Crea señales, gestiona usuarios, ve estadísticas       │
+└──────────────────────────┬──────────────────────────────┘
+                           │ HTTP / Firestore
+┌──────────────────────────▼──────────────────────────────┐
+│  CAPA 4: BACKEND (Firebase Functions o Node.js)         │
+│  Lógica TP/SL automático, permisos VIP, notificaciones  │
+└──────────┬───────────────┬───────────────────────────────┘
+           │               │
+┌──────────▼────┐   ┌──────▼──────────────────────────────┐
+│ CAPA 3:       │   │  CAPA 2: FIREBASE (Base de datos)   │
+│ PRICE FEEDS   │   │  Firestore, Auth, FCM, Storage      │
+│ Binance API   │   └──────┬──────────────────────────────┘
+│ Alpha Vantage │          │ Streams en tiempo real
+└───────────────┘   ┌──────▼──────────────────────────────┐
+                    │  CAPA 1: APP FLUTTER                 │
+                    │  Lo que el usuario ve y toca         │
+                    └──────────────────────────────────────┘
+```
+
+**Regla de oro:** La app Flutter NUNCA decide si una señal llegó a TP. Eso lo hace el backend. La app solo MUESTRA lo que el backend dice.
+
+---
+
+## 🧩 MÓDULOS DEL SISTEMA (los 8 sistemas que debes construir)
+
+| # | Sistema | Dónde vive | Prioridad |
+|---|---------|------------|-----------|
+| 1 | Auth (login/registro/sesión) | Firebase Auth + Flutter | 🔴 Crítico |
+| 2 | Señales en tiempo real | Firestore + Flutter | 🔴 Crítico |
+| 3 | Motor TP/SL automático | Backend (Firebase Functions) | 🔴 Crítico |
+| 4 | Sistema Free vs VIP | Backend + Flutter | 🔴 Crítico |
+| 5 | Notificaciones push | FCM + Flutter | 🟡 Alto |
+| 6 | Admin Panel | Web/Flutter Web | 🟡 Alto |
+| 7 | Noticias | API externa + Flutter | 🟢 Medio |
+| 8 | Gráficos | TradingView WebView | 🟢 Medio |
+
+---
+
+## 📁 DOCUMENTOS DE TRAZABILIDAD
+
+Crea estos archivos junto con este roadmap. Son tu memoria del proyecto:
+
+```
+📄 MASTER_PLAN.md         ← Este documento (qué hacer y cómo)
+📄 dev_log.md             ← Diario: qué hiciste cada día y qué aprendiste
+📄 decisions.md           ← Por qué tomaste cada decisión técnica
+📄 architecture.md        ← Diagrama detallado de la arquitectura
+📄 bugs_known.md          ← Bugs conocidos y su solución
+```
+
+---
+
+## ═══════════════════════════════════════════════════════
+## FASE 0: PREPARACIÓN & ENTORNO (Días 1-2)
+## ═══════════════════════════════════════════════════════
+
+**Objetivo:** Tu máquina lista, el proyecto creado, Firebase conectado.
+
+---
+
+### [ ] 0.1 — Verificar entorno de desarrollo
+
+🔍 **Detalle Técnico:**
+```bash
+# Verificar Flutter (necesitas >=3.24.0)
+flutter --version
+
+# Si está desactualizado:
+flutter upgrade
+
+# Verificar entorno completo
+flutter doctor -v
+
+# Debe decir "No issues found!" para Android y iOS
+```
+
+✅ **Criterio de éxito:** `flutter doctor` sin errores críticos.
+
+⚠️ **Trampas Comunes:**
+- Android SDK desactualizado → instalar desde Android Studio > SDK Manager.
+- Java version conflicto → usar Java 17 con Flutter 3.24+.
+- En Mac: Xcode no actualizado → `sudo xcode-select --switch /Applications/Xcode.app`.
+
+📝 **En dev_log.md anota:** versión de Flutter instalada, versión de Dart, SO.
+
+---
+
+### [ ] 0.2 — Crear proyecto Flutter desde cero
+
+🔍 **Detalle Técnico:**
+```bash
+# Crear el proyecto (NO copiar el código viejo)
+flutter create signalstrading \
+  --org com.signalsfxgo \
+  --platforms android,ios \
+  --project-name signalstrading
+
+cd signalstrading
+
+# Verificar que arranca
+flutter run
+# Debe mostrar el contador por defecto de Flutter
+```
+
+
+⚠️ **Trampas Comunes:**
+- NO usar guiones en el nombre: `signal-trading` causa problemas en Android package name.
+- El `--org` define el bundle ID final. `com.signalsfxgo` debe coincidir con lo que uses en Firebase y las app stores.
+
+📝 **En decisions.md anota:** "Decidí empezar de cero porque [razones]."
+
+---
+
+### [ ] 0.3 — Crear estructura de carpetas
+
+🔍 **Detalle Técnico:**
+```bash
+# Crear script y ejecutarlo
+cat > scripts/create_structure.sh << 'EOF'
+#!/bin/bash
+echo "🏗️ Creando estructura del proyecto..."
+
+# Core
+mkdir -p lib/core/{constants,errors,network,storage,utils,widgets,routing,config}
+
+# Features
+mkdir -p lib/features/auth/{domain/{entities,repositories,usecases},data/{datasources,models,repositories},presentation/{pages,widgets,controllers,states}}
+mkdir -p lib/features/signals/{domain/{entities,repositories,usecases},data/{datasources,models,repositories},presentation/{pages,widgets,controllers,states}}
+mkdir -p lib/features/subscriptions/{domain,data,presentation}
+mkdir -p lib/features/notifications/{domain,data,presentation}
+mkdir -p lib/features/profile/{domain,data,presentation}
+mkdir -p lib/features/news/{domain,data,presentation}
+mkdir -p lib/features/charts/{presentation}
+mkdir -p lib/features/admin/{domain,data,presentation}
+
+# DI y Theme
+mkdir -p lib/{di,theme,l10n}
+
+# Docs de trazabilidad
+mkdir -p docs
+
+echo "✅ Estructura creada"
+EOF
+
+chmod +x scripts/create_structure.sh
+bash scripts/create_structure.sh
+```
+
+---
+
+### [ ] 0.4 — Configurar pubspec.yaml
+
+🔍 **Detalle Técnico:**
+
+Reemplaza el contenido de `pubspec.yaml` con:
+
+```yaml
+name: signalstrading
+description: Trading signals app — Forex, Crypto & Stocks
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: '>=3.4.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+  # Firebase
+  firebase_core: ^3.6.0
+  firebase_auth: ^5.3.1
+  cloud_firestore: ^5.4.4
+  firebase_messaging: ^15.1.3
+  firebase_crashlytics: ^4.1.3
+  firebase_analytics: ^11.3.3
+
+  # State Management
+  flutter_riverpod: ^2.5.1
+  riverpod_annotation: ^2.3.5
+
+  # Navegación
+  go_router: ^14.2.7
+
+  # Networking
+  dio: ^5.7.0
+
+  # Storage Local
+  hive: ^2.2.3
+  hive_flutter: ^1.1.0
+  flutter_secure_storage: ^9.2.2
+
+  # Monetización
+  purchases_flutter: ^8.0.0
+
+  # UI
+  google_fonts: ^6.2.1
+  cached_network_image: ^3.4.1
+  shimmer: ^3.0.0
+  flutter_svg: ^2.0.10+1
+  lottie: ^3.1.2
+
+  # Notificaciones
+  flutter_local_notifications: ^17.2.2
+
+  # WebView para gráficos TradingView
+  webview_flutter: ^4.10.0
+
+  # Utilidades
+  intl: ^0.19.0
+  equatable: ^2.0.5
+  fpdart: ^1.1.0
+  freezed_annotation: ^2.4.1
+  json_annotation: ^4.9.0
+  logger: ^2.4.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  build_runner: ^2.4.12
+  freezed: ^2.5.7
+  json_serializable: ^6.8.0
+  riverpod_generator: ^2.4.3
+  mocktail: ^1.0.4
+  flutter_lints: ^5.0.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/images/
+    - assets/icons/
+    - assets/animations/
+  fonts:
+    - family: AppFont
+      fonts:
+        - asset: assets/fonts/Inter-Regular.ttf
+        - asset: assets/fonts/Inter-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/Inter-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/Inter-Bold.ttf
+          weight: 700
+```
+
+```bash
+flutter pub get
+# Debe completarse sin errores
+```
+
+---
+
+### [ ] 0.5 — Configurar Firebase
+
+🔍 **Detalle Técnico:**
+```bash
+# 1. Instalar Firebase CLI
+npm install -g firebase-tools
+
+# 2. Login
+firebase login
+
+# 3. Instalar FlutterFire CLI
+dart pub global activate flutterfire_cli
+
+# 4. Configurar (reemplaza con tu project ID real)
+flutterfire configure \
+  --project=signalstrading-XXXXX \
+  --platforms=android,ios \
+  --out=lib/core/config/firebase_options.dart
+
+# 5. Para Google Sign-In en Android, obtener SHA-1:
+keytool -list -v \
+  -keystore ~/.android/debug.keystore \
+  -alias androiddebugkey \
+  -storepass android -keypass android
+# Registrar ese SHA-1 en Firebase Console > Project Settings > Android app
+```
+
+💡 **Servicios a activar en Firebase Console:**
+- Authentication → Email/Password y Google
+- Firestore Database → Modo producción (con reglas)
+- Cloud Messaging (FCM)
+- Crashlytics
+- (Opcional) Analytics
+
+⚠️ **Trampas Comunes:**
+- Si no agregas el SHA-1 en Firebase, Google Sign-In fallará silenciosamente en Android.
+- Crear el proyecto en Firebase Console ANTES de ejecutar `flutterfire configure`.
+
+---
+
+## ═══════════════════════════════════════════════════════
+## FASE 1: CORE ARCHITECTURE (Días 3-7)
+## ═══════════════════════════════════════════════════════
+
+**Objetivo:** El esqueleto de la app: tema, navegación, manejo de errores, y el main.dart.
+
+---
+
+### [ ] 1.1 — Design System (AppTheme)
+
+🔍 **Detalle Técnico:**
+
+`lib/theme/app_colors.dart`:
+```dart
+import 'package:flutter/material.dart';
+
+class AppColors {
+  AppColors._();
+
+  // Brand
+  static const primary = Color(0xFF00C896);       // Verde trading (éxito)
+  static const primaryDark = Color(0xFF00A87E);
+  static const secondary = Color(0xFF1B2B4B);      // Azul marino (confianza)
+  
+  // Señales
+  static const buySignal = Color(0xFF00C896);      // BUY = verde
+  static const sellSignal = Color(0xFFFF4757);     // SELL = rojo
+  static const pendingSignal = Color(0xFFFFA502);  // Pendiente = naranja
+  static const closedSignal = Color(0xFF747D8C);   // Cerrada = gris
+  
+  // Fondos (dark mode primero — app de trading siempre dark)
+  static const backgroundDark = Color(0xFF0D1117);
+  static const surfaceDark = Color(0xFF161B22);
+  static const cardDark = Color(0xFF1C2333);
+  
+  // Fondos (light mode)
+  static const backgroundLight = Color(0xFFF5F7FA);
+  static const surfaceLight = Color(0xFFFFFFFF);
+  static const cardLight = Color(0xFFFFFFFF);
+  
+  // Texto
+  static const textPrimary = Color(0xFFE6EDF3);
+  static const textSecondary = Color(0xFF8B949E);
+  static const textMuted = Color(0xFF484F58);
+  
+  // Blur overlay para señales bloqueadas
+  static const vipBlurOverlay = Color(0x80000000);
+}
+```
+
+`lib/theme/app_theme.dart`:
+```dart
+import 'package:flutter/material.dart';
+import 'package:google_fonts/google_fonts.dart';
+import 'app_colors.dart';
+
+class AppTheme {
+  AppTheme._();
+
+  static ThemeData get dark {
+    return ThemeData(
+      useMaterial3: true,
+      brightness: Brightness.dark,
+      colorScheme: ColorScheme.dark(
+        primary: AppColors.primary,
+        secondary: AppColors.secondary,
+        surface: AppColors.surfaceDark,
+        background: AppColors.backgroundDark,
+      ),
+      scaffoldBackgroundColor: AppColors.backgroundDark,
+      textTheme: GoogleFonts.interTextTheme(ThemeData.dark().textTheme),
+      cardTheme: CardTheme(
+        color: AppColors.cardDark,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+        ),
+        elevation: 0,
+      ),
+      appBarTheme: AppBarTheme(
+        backgroundColor: AppColors.surfaceDark,
+        elevation: 0,
+        titleTextStyle: GoogleFonts.inter(
+          fontSize: 18,
+          fontWeight: FontWeight.w600,
+          color: AppColors.textPrimary,
+        ),
+      ),
+    );
+  }
+
+  static ThemeData get light {
+    return ThemeData(
+      useMaterial3: true,
+      brightness: Brightness.light,
+      colorScheme: ColorScheme.light(
+        primary: AppColors.primary,
+        secondary: AppColors.secondary,
+        surface: AppColors.surfaceLight,
+        background: AppColors.backgroundLight,
+      ),
+      scaffoldBackgroundColor: AppColors.backgroundLight,
+      textTheme: GoogleFonts.interTextTheme(ThemeData.light().textTheme),
+    );
+  }
+}
+```
+
+---
+
+### [ ] 1.2 — Sistema de Errores (Failures)
+
+`lib/core/errors/failures.dart`:
+```dart
+abstract class AppFailure {
+  final String message;
+  final String? code;
+  const AppFailure(this.message, {this.code});
+}
+
+class NetworkFailure extends AppFailure {
+  const NetworkFailure([super.message = 'Sin conexión a internet']);
+}
+
+class AuthFailure extends AppFailure {
+  const AuthFailure(super.message, {super.code});
+
+  factory AuthFailure.fromCode(String code) {
+    switch (code) {
+      case 'user-not-found':
+        return const AuthFailure('Usuario no encontrado');
+      case 'wrong-password':
+        return const AuthFailure('Contraseña incorrecta');
+      case 'email-already-in-use':
+        return const AuthFailure('Este email ya está registrado');
+      case 'too-many-requests':
+        return const AuthFailure('Demasiados intentos. Espera un momento');
+      default:
+        return AuthFailure('Error de autenticación: $code', code: code);
+    }
+  }
+}
+
+class ServerFailure extends AppFailure {
+  const ServerFailure([super.message = 'Error del servidor']);
+}
+
+class ValidationFailure extends AppFailure {
+  const ValidationFailure(super.message);
+}
+
+class PermissionFailure extends AppFailure {
+  const PermissionFailure([super.message = 'No tienes permiso para esto']);
+}
+```
+
+💡 **Por qué:** En lugar de `try/catch` genérico que oculta errores, `AppFailure` hace que cada error sea explícito, tipado, y traducible. La UI sabe exactamente qué mostrar.
+
+---
+
+### [ ] 1.3 — Navegación con GoRouter
+
+`lib/core/routing/app_router.dart`:
+```dart
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+// Rutas con nombres (evita strings hardcodeados)
+class AppRoutes {
+  static const splash = '/';
+  static const login = '/login';
+  static const register = '/register';
+  static const home = '/home';
+  static const signals = '/signals';
+  static const signalDetail = '/signals/:id';
+  static const profile = '/profile';
+  static const premium = '/premium';
+  static const news = '/news';
+  static const admin = '/admin';
+  static const adminSignals = '/admin/signals';
+  static const adminUsers = '/admin/users';
+}
+
+final routerProvider = Provider<GoRouter>((ref) {
+  return GoRouter(
+    initialLocation: AppRoutes.splash,
+    redirect: (context, state) {
+      // La lógica de guard va aquí
+      // Se implementa en FASE 2 cuando auth esté listo
+      return null;
+    },
+    routes: [
+      GoRoute(
+        path: AppRoutes.splash,
+        builder: (context, state) => const SplashPage(),
+      ),
+      GoRoute(
+        path: AppRoutes.login,
+        builder: (context, state) => const LoginPage(),
+      ),
+      // ... más rutas se agregan en cada fase
+    ],
+  );
+});
+```
+
+---
+
+### [ ] 1.4 — main.dart limpio
+
+`lib/main.dart`:
+```dart
+import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'core/config/firebase_options.dart';
+import 'core/routing/app_router.dart';
+import 'theme/app_theme.dart';
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  
+  // Inicializar Firebase
+  await Firebase.initializeApp(
+    options: DefaultFirebaseOptions.currentPlatform,
+  );
+  
+  runApp(
+    // ProviderScope es el contenedor de Riverpod
+    const ProviderScope(
+      child: SignaltradingApp(),
+    ),
+  );
+}
+
+class SignaltradingApp extends ConsumerWidget {
+  const SignaltradingApp({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final router = ref.watch(routerProvider);
+    
+    return MaterialApp.router(
+      title: 'Signalstrading',
+      debugShowCheckedModeBanner: false,
+      theme: AppTheme.light,
+      darkTheme: AppTheme.dark,
+      themeMode: ThemeMode.dark, // Dark por defecto (app de trading)
+      routerConfig: router,
+    );
+  }
+}
+```
+
+✅ **Criterio de éxito de la FASE 1:** La app abre, muestra una pantalla en blanco (no el counter de Flutter), y no tiene errores en consola.
+
+---
+
+## ═══════════════════════════════════════════════════════
+## FASE 2: AUTENTICACIÓN (Semana 2)
+## ═══════════════════════════════════════════════════════
+
+**Objetivo:** Login/Registro funcional, sesión persistente, guard de rutas.
+
+---
+
+### [ ] 2.1 — UserEntity (Domain Layer)
+
+`lib/features/auth/domain/entities/user_entity.dart`:
+```dart
+import 'package:freezed_annotation/freezed_annotation.dart';
+
+part 'user_entity.freezed.dart';
+part 'user_entity.g.dart';
+
+enum UserSubscriptionTier { free, vip }
+enum UserRole { user, admin }
+
+@freezed
+class UserEntity with _$UserEntity {
+  const factory UserEntity({
+    required String uid,
+    required String email,
+    String? displayName,
+    String? photoURL,
+    @Default(false) bool emailVerified,
+    @Default(UserSubscriptionTier.free) UserSubscriptionTier subscriptionTier,
+    @Default(UserRole.user) UserRole role,
+    DateTime? createdAt,
+    DateTime? subscriptionExpiresAt,
+  }) = _UserEntity;
+
+  factory UserEntity.fromJson(Map<String, dynamic> json) =>
+      _$UserEntityFromJson(json);
+
+  // Helper para verificar si es VIP activo
+  const UserEntity._();
+  bool get isVip => subscriptionTier == UserSubscriptionTier.vip &&
+      (subscriptionExpiresAt?.isAfter(DateTime.now()) ?? false);
+  bool get isAdmin => role == UserRole.admin;
+}
+```
+
+```bash
+flutter pub run build_runner build --delete-conflicting-outputs
+```
+
+---
+
+### [ ] 2.2 — AuthRepository Interface
+
+`lib/features/auth/domain/repositories/auth_repository.dart`:
+```dart
+import 'package:fpdart/fpdart.dart';
+import '../../../../core/errors/failures.dart';
+import '../entities/user_entity.dart';
+
+abstract class AuthRepository {
+  Stream<UserEntity?> get authStateChanges;
+  UserEntity? get currentUser;
+  
+  Future<Either<AppFailure, UserEntity>> loginWithEmail({
+    required String email,
+    required String password,
+  });
+  
+  Future<Either<AppFailure, UserEntity>> registerWithEmail({
+    required String email,
+    required String password,
+    String? displayName,
+  });
+  
+  Future<Either<AppFailure, UserEntity>> signInWithGoogle();
+  Future<Either<AppFailure, void>> logout();
+  Future<Either<AppFailure, void>> sendPasswordResetEmail(String email);
+}
+```
+
+---
+
+### [ ] 2.3 — AuthRepositoryImpl (Data Layer)
+
+`lib/features/auth/data/repositories/auth_repository_impl.dart`:
+```dart
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:fpdart/fpdart.dart';
+import 'package:google_sign_in/google_sign_in.dart';
+
+import '../../../../core/errors/failures.dart';
+import '../../domain/entities/user_entity.dart';
+import '../../domain/repositories/auth_repository.dart';
+
+class AuthRepositoryImpl implements AuthRepository {
+  final FirebaseAuth _auth;
+  final FirebaseFirestore _firestore;
+  final GoogleSignIn _googleSignIn;
+
+  AuthRepositoryImpl({
+    required FirebaseAuth auth,
+    required FirebaseFirestore firestore,
+    required GoogleSignIn googleSignIn,
+  })  : _auth = auth,
+        _firestore = firestore,
+        _googleSignIn = googleSignIn;
+
+  @override
+  Stream<UserEntity?> get authStateChanges {
+    return _auth.authStateChanges().asyncMap((firebaseUser) async {
+      if (firebaseUser == null) return null;
+      return _getUserFromFirestore(firebaseUser.uid);
+    });
+  }
+
+  @override
+  UserEntity? get currentUser {
+    final user = _auth.currentUser;
+    if (user == null) return null;
+    // Nota: esto es síncrono, solo tiene los datos básicos
+    return UserEntity(uid: user.uid, email: user.email ?? '');
+  }
+
+  @override
+  Future<Either<AppFailure, UserEntity>> loginWithEmail({
+    required String email,
+    required String password,
+  }) async {
+    try {
+      final credential = await _auth.signInWithEmailAndPassword(
+        email: email,
+        password: password,
+      );
+      final user = await _getUserFromFirestore(credential.user!.uid);
+      return right(user);
+    } on FirebaseAuthException catch (e) {
+      return left(AuthFailure.fromCode(e.code));
+    } catch (e) {
+      return left(ServerFailure('Error inesperado: $e'));
+    }
+  }
+
+  // ... implementar los demás métodos
+
+  Future<UserEntity> _getUserFromFirestore(String uid) async {
+    final doc = await _firestore.collection('users').doc(uid).get();
+    if (doc.exists) {
+      return UserEntity.fromJson({...doc.data()!, 'uid': uid});
+    }
+    // Si no existe en Firestore, crear perfil básico
+    final firebaseUser = _auth.currentUser!;
+    final newUser = UserEntity(
+      uid: uid,
+      email: firebaseUser.email ?? '',
+      displayName: firebaseUser.displayName,
+      photoURL: firebaseUser.photoURL,
+      createdAt: DateTime.now(),
+    );
+    await _firestore.collection('users').doc(uid).set(newUser.toJson());
+    return newUser;
+  }
+}
+```
+
+---
+
+### [ ] 2.4 — AuthController (Riverpod)
+
+`lib/features/auth/presentation/controllers/auth_controller.dart`:
+```dart
+import 'package:freezed_annotation/freezed_annotation.dart';
+import 'package:riverpod_annotation/riverpod_annotation.dart';
+import '../../domain/entities/user_entity.dart';
+import '../../domain/repositories/auth_repository.dart';
+
+part 'auth_controller.freezed.dart';
+part 'auth_controller.g.dart';
+
+@freezed
+class AuthState with _$AuthState {
+  const factory AuthState.initial() = _Initial;
+  const factory AuthState.loading() = _Loading;
+  const factory AuthState.authenticated(UserEntity user) = _Authenticated;
+  const factory AuthState.unauthenticated() = _Unauthenticated;
+  const factory AuthState.error(String message) = _Error;
+}
+
+@riverpod
+class AuthController extends _$AuthController {
+  @override
+  AuthState build() {
+    // Escuchar cambios de auth state
+    ref.listen(authStateChangesProvider, (prev, next) {
+      next.when(
+        data: (user) {
+          if (user != null) {
+            state = AuthState.authenticated(user);
+          } else {
+            state = AuthState.unauthenticated();
+          }
+        },
+        loading: () => state = const AuthState.loading(),
+        error: (e, _) => state = AuthState.error(e.toString()),
+      );
+    });
+    return const AuthState.initial();
+  }
+
+  Future<void> loginWithEmail(String email, String password) async {
+    state = const AuthState.loading();
+    final repo = ref.read(authRepositoryProvider);
+    final result = await repo.loginWithEmail(email: email, password: password);
+    result.fold(
+      (failure) => state = AuthState.error(failure.message),
+      (user) => state = AuthState.authenticated(user),
+    );
+  }
+
+  Future<void> logout() async {
+    final repo = ref.read(authRepositoryProvider);
+    await repo.logout();
+    state = const AuthState.unauthenticated();
+  }
+}
+```
+
+---
+
+### [ ] 2.5 — Pantallas de Auth (UI)
+
+**Login Page — elementos clave:**
+- Email + password fields
+- Botón "Entrar" con estado loading
+- Botón Google Sign-In
+- Link a registro y "Olvidé mi contraseña"
+
+**Register Page — elementos clave:**
+- Nombre + email + password + confirmar password
+- Validaciones en tiempo real
+
+💡 **Patrón para mostrar errores:**
+```dart
+// En el widget, observar el estado
+ref.listen<AuthState>(authControllerProvider, (prev, next) {
+  next.whenOrNull(
+    error: (message) => ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(message), backgroundColor: Colors.red),
+    ),
+    authenticated: (user) => context.go(AppRoutes.home),
+  );
+});
+```
+
+---
+
+### [ ] 2.6 — GoRouter Guards (Protección de rutas)
+
+```dart
+// En app_router.dart, actualizar el redirect:
+redirect: (context, state) {
+  final authState = ref.read(authControllerProvider);
+  final isAuthenticated = authState is _Authenticated;
+  final isAuthRoute = state.matchedLocation.startsWith('/login') || 
+                      state.matchedLocation.startsWith('/register');
+  
+  if (!isAuthenticated && !isAuthRoute) {
+    return AppRoutes.login; // No autenticado → login
+  }
+  if (isAuthenticated && isAuthRoute) {
+    return AppRoutes.home; // Ya autenticado → home
+  }
+  return null; // No redirigir
+},
+```
+
+✅ **Criterio de éxito de la FASE 2:**
+- Puedo crear cuenta con email/password.
+- Puedo hacer login y logout.
+- Si cierro la app, al volver sigo autenticado.
+- Las rutas protegidas redirigen al login.
+
+---
+
+## ═══════════════════════════════════════════════════════
+## FASE 3: SEÑALES — PARTE 1 (Domain + Data) (Semana 3)
+## ═══════════════════════════════════════════════════════
+
+**Objetivo:** La entidad Signal definida, Firestore estructurado, y stream de señales funcionando.
+
+---
+
+### [ ] 3.1 — Diseñar estructura de Firestore
+
+Antes de escribir código, define cómo se guardan los datos:
+
+```
+📂 Firestore
+│
+├── 📂 users/{uid}
+│   ├── email: string
+│   ├── displayName: string
+│   ├── subscriptionTier: "free" | "vip"
+│   ├── role: "user" | "admin"
+│   ├── fcmToken: string
+│   └── subscriptionExpiresAt: timestamp
+│
+├── 📂 signals/{signalId}
+│   ├── symbol: "BTCUSDT"        → par de trading
+│   ├── type: "buy" | "sell"     → dirección
+│   ├── market: "crypto" | "forex" | "stocks"
+│   ├── entryPrice: 65000.0      → precio de entrada
+│   ├── stopLoss: 63000.0        → stop loss
+│   ├── takeProfits: [67000, 69000, 71000]  → TPs múltiples
+│   ├── currentTP: 0             → índice del TP actual (0=ninguno)
+│   ├── status: "active" | "pending" | "closed_profit" | "closed_loss"
+│   ├── isVip: true/false        → si requiere VIP
+│   ├── result: null | number    → pips/% ganados al cerrar
+│   ├── createdAt: timestamp
+│   ├── closedAt: timestamp | null
+│   ├── description: string      → análisis del admin
+│   └── imageUrl: string | null  → gráfico adjunto
+│
+├── 📂 news/{newsId}
+│   ├── title, body, source, url, publishedAt, imageUrl, tags
+│
+└── 📂 app_config/settings
+    ├── maintenanceMode: false
+    ├── forceUpdate: "1.2.0"
+    └── freeSignalsLimit: 3       → cuántas señales gratis puede ver
+```
+
+💡 **Por qué esta estructura:**
+- `isVip: true` en la señal permite que el backend controle qué señales son premium, no el frontend.
+- `takeProfits: [array]` permite múltiples TPs. El backend va marcando `currentTP` a medida que se alcanzan.
+- `status` lo controla SOLO el backend, nunca la app Flutter.
+
+---
+
+### [ ] 3.2 — SignalEntity
+
+`lib/features/signals/domain/entities/signal_entity.dart`:
+```dart
+import 'package:freezed_annotation/freezed_annotation.dart';
+
+part 'signal_entity.freezed.dart';
+part 'signal_entity.g.dart';
+
+enum SignalType { buy, sell }
+enum SignalMarket { crypto, forex, stocks, indices }
+enum SignalStatus { pending, active, closedProfit, closedLoss }
+
+@freezed
+class SignalEntity with _$SignalEntity {
+  const factory SignalEntity({
+    required String id,
+    required String symbol,
+    required SignalType type,
+    required SignalMarket market,
+    required double entryPrice,
+    required double stopLoss,
+    required List<double> takeProfits,
+    @Default(0) int currentTP,
+    @Default(SignalStatus.pending) SignalStatus status,
+    @Default(false) bool isVip,
+    double? result,
+    String? description,
+    String? imageUrl,
+    required DateTime createdAt,
+    DateTime? closedAt,
+  }) = _SignalEntity;
+
+  factory SignalEntity.fromJson(Map<String, dynamic> json) =>
+      _$SignalEntityFromJson(json);
+
+  const SignalEntity._();
+  
+  // Helpers
+  bool get isClosed => 
+    status == SignalStatus.closedProfit || status == SignalStatus.closedLoss;
+  
+  double get riskRewardRatio {
+    if (takeProfits.isEmpty) return 0;
+    return (takeProfits.first - entryPrice).abs() / 
+           (entryPrice - stopLoss).abs();
+  }
+}
+```
+
+---
+
+### [ ] 3.3 — SignalRepository Interface
+
+`lib/features/signals/domain/repositories/signal_repository.dart`:
+```dart
+import 'package:fpdart/fpdart.dart';
+import '../../../../core/errors/failures.dart';
+import '../entities/signal_entity.dart';
+
+abstract class SignalRepository {
+  /// Stream de señales activas (se actualiza en tiempo real)
+  Stream<List<SignalEntity>> getActiveSignalsStream();
+  
+  /// Señales históricas (paginadas)
+  Future<Either<AppFailure, List<SignalEntity>>> getSignalHistory({
+    int limit = 20,
+    String? lastSignalId,
+  });
+  
+  /// Detalle de una señal
+  Future<Either<AppFailure, SignalEntity>> getSignalById(String id);
+  
+  // Admin only:
+  Future<Either<AppFailure, void>> createSignal(SignalEntity signal);
+  Future<Either<AppFailure, void>> updateSignal(SignalEntity signal);
+  Future<Either<AppFailure, void>> closeSignal(String id, SignalStatus status);
+}
+```
+
+---
+
+### [ ] 3.4 — SignalRepositoryImpl (Firestore)
+
+`lib/features/signals/data/repositories/signal_repository_impl.dart`:
+```dart
+class SignalRepositoryImpl implements SignalRepository {
+  final FirebaseFirestore _firestore;
+
+  SignalRepositoryImpl(this._firestore);
+
+  @override
+  Stream<List<SignalEntity>> getActiveSignalsStream() {
+    return _firestore
+      .collection('signals')
+      .where('status', whereIn: ['active', 'pending'])
+      .orderBy('createdAt', descending: true)
+      .snapshots()
+      .map((snapshot) => snapshot.docs
+          .map((doc) => SignalEntity.fromJson({...doc.data(), 'id': doc.id}))
+          .toList()
+      );
+  }
+
+  // ... implementar los demás métodos
+}
+```
+
+---
+
+### [ ] 3.5 — Reglas de Firestore (SEGURIDAD)
+
+En Firebase Console → Firestore → Rules:
+
+```javascript
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Usuarios solo pueden leer/editar su propio perfil
+    match /users/{userId} {
+      allow read, write: if request.auth != null && request.auth.uid == userId;
+      allow read: if request.auth != null && 
+                     get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
+    }
+
+    // Señales: cualquier autenticado puede leer, solo admin puede escribir
+    match /signals/{signalId} {
+      allow read: if request.auth != null;
+      allow write: if request.auth != null && 
+                      get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
+    }
+
+    // Noticias: solo lectura para usuarios autenticados
+    match /news/{newsId} {
+      allow read: if request.auth != null;
+      allow write: if request.auth != null && 
+                      get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
+    }
+  }
+}
+```
+
+⚠️ **CRÍTICO:** Sin estas reglas, cualquiera podría leer/escribir tu base de datos. Configúralas ANTES de lanzar.
+
+---
+
+## ═══════════════════════════════════════════════════════
+## FASE 4: SEÑALES — PARTE 2 (UI) (Semana 4)
+## ═══════════════════════════════════════════════════════
+
+**Objetivo:** La pantalla de señales funcionando, con blur para VIP y estados de loading.
+
+---
+
+### [ ] 4.1 — SignalsController (Riverpod)
+
+`lib/features/signals/presentation/controllers/signals_controller.dart`:
+```dart
+@riverpod
+Stream<List<SignalEntity>> signalsStream(SignalsStreamRef ref) {
+  final repository = ref.watch(signalRepositoryProvider);
+  return repository.getActiveSignalsStream();
+}
+```
+
+---
+
+### [ ] 4.2 — SignalCard con blur VIP
+
+Este es el componente más importante visualmente:
+
+```dart
+class SignalCard extends ConsumerWidget {
+  final SignalEntity signal;
+
+  const SignalCard({required this.signal, super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final currentUser = ref.watch(currentUserProvider);
+    final isLocked = signal.isVip && !(currentUser?.isVip ?? false);
+
+    return Stack(
+      children: [
+        // La tarjeta real
+        _buildSignalContent(context, signal),
+        
+        // Overlay de blur si está bloqueada
+        if (isLocked) _buildVipOverlay(context),
+      ],
+    );
+  }
+
+  Widget _buildVipOverlay(BuildContext context) {
+    return Positioned.fill(
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(12),
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
+          child: Container(
+            color: Colors.black.withOpacity(0.4),
+            child: Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.lock, color: Colors.white, size: 32),
+                  const SizedBox(height: 8),
+                  const Text('Solo para VIP',
+                    style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 12),
+                  ElevatedButton(
+                    onPressed: () => context.push(AppRoutes.premium),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppColors.primary,
+                    ),
+                    child: const Text('Upgrade a VIP'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSignalContent(BuildContext context, SignalEntity signal) {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // Header: símbolo + tipo (BUY/SELL) + badge VIP
+            Row(
+              children: [
+                Text(signal.symbol,
+                  style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                const SizedBox(width: 8),
+                _SignalTypeBadge(type: signal.type),
+                const Spacer(),
+                if (signal.isVip)
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: Colors.amber.withOpacity(0.2),
+                      borderRadius: BorderRadius.circular(4),
+                      border: Border.all(color: Colors.amber),
+                    ),
+                    child: const Text('VIP',
+                      style: TextStyle(color: Colors.amber, fontSize: 12)),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            // Precios
+            _PriceRow(label: 'Entrada', value: signal.entryPrice),
+            _PriceRow(label: 'Stop Loss', value: signal.stopLoss,
+              valueColor: AppColors.sellSignal),
+            ...signal.takeProfits.asMap().entries.map((e) =>
+              _PriceRow(
+                label: 'TP ${e.key + 1}',
+                value: e.value,
+                valueColor: AppColors.buySignal,
+                isReached: e.key < signal.currentTP,
+              )
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+```
+
+---
+
+### [ ] 4.3 — SignalsListPage
+
+```dart
+class SignalsPage extends ConsumerWidget {
+  const SignalsPage({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final signalsAsync = ref.watch(signalsStreamProvider);
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('Señales')),
+      body: signalsAsync.when(
+        data: (signals) {
+          if (signals.isEmpty) return const _EmptySignalsState();
+          return RefreshIndicator(
+            onRefresh: () async => ref.invalidate(signalsStreamProvider),
+            child: ListView.separated(
+              padding: const EdgeInsets.all(16),
+              itemCount: signals.length,
+              separatorBuilder: (_, __) => const SizedBox(height: 12),
+              itemBuilder: (context, index) => SignalCard(
+                signal: signals[index],
+                onTap: () => context.push('${AppRoutes.signals}/${signals[index].id}'),
+              ),
+            ),
+          );
+        },
+        loading: () => const _SignalsShimmerLoading(),
+        error: (e, _) => Center(child: Text('Error: $e')),
+      ),
+    );
+  }
+}
+```
+
+✅ **Criterio de éxito de la FASE 4:**
+- Veo lista de señales en tiempo real.
+- Las señales VIP aparecen difuminadas para usuarios free.
+- Al tocar una señal bloqueada, aparece el CTA de upgrade.
+- Loading skeleton mientras carga.
+
+---
+
+## ═══════════════════════════════════════════════════════
+## FASE 5: BACKEND — Motor TP/SL Automático (Semana 5-6)
+## ═══════════════════════════════════════════════════════
+
+**Objetivo:** El sistema que actualiza señales automáticamente cuando el precio toca TP o SL.
+
+> ⚠️ **ESTA ES LA PARTE MÁS CRÍTICA DEL SISTEMA.** Sin esto, tienes que cerrar señales manualmente, lo cual es lento y no escala.
+
+---
+
+### [ ] 5.1 — Setup Firebase Functions
+
+```bash
+# En la raíz del proyecto
+mkdir backend
+cd backend
+
+# Inicializar Firebase Functions
+firebase init functions
+# Seleccionar: TypeScript, No a ESLint (opcional), Yes a instalar deps
+
+cd functions
+npm install axios node-cron
+```
+
+---
+
+### [ ] 5.2 — Price Feed Service (Binance para Crypto)
+
+`backend/functions/src/services/price-feed.service.ts`:
+```typescript
+import axios from 'axios';
+
+interface Price {
+  symbol: string;
+  price: number;
+  timestamp: number;
+}
+
+export class PriceFeedService {
+  private readonly binanceBaseUrl = 'https://api.binance.com/api/v3';
+
+  async getCryptoPrices(symbols: string[]): Promise<Map<string, number>> {
+    const prices = new Map<string, number>();
+    
+    try {
+      // Obtener múltiples precios de una vez
+      const response = await axios.get(`${this.binanceBaseUrl}/ticker/price`);
+      const allPrices: { symbol: string; price: string }[] = response.data;
+      
+      for (const { symbol, price } of allPrices) {
+        if (symbols.includes(symbol)) {
+          prices.set(symbol, parseFloat(price));
+        }
+      }
+    } catch (error) {
+      console.error('Error fetching prices from Binance:', error);
+    }
+    
+    return prices;
+  }
+
+  async getForexPrice(pair: string): Promise<number | null> {
+    // Para Forex, usar Alpha Vantage o similar
+    // FREE tier de Alpha Vantage: 25 requests/day
+    const API_KEY = process.env.ALPHA_VANTAGE_KEY;
+    const fromCurrency = pair.substring(0, 3);
+    const toCurrency = pair.substring(3, 6);
+    
+    try {
+      const response = await axios.get(
+        `https://www.alphavantage.co/query?function=CURRENCY_EXCHANGE_RATE&from_currency=${fromCurrency}&to_currency=${toCurrency}&apikey=${API_KEY}`
+      );
+      const rate = response.data['Realtime Currency Exchange Rate'];
+      return rate ? parseFloat(rate['5. Exchange Rate']) : null;
+    } catch (error) {
+      console.error('Error fetching forex price:', error);
+      return null;
+    }
+  }
+}
+```
+
+---
+
+### [ ] 5.3 — Signal Monitor (El corazón del sistema)
+
+`backend/functions/src/services/signal-monitor.service.ts`:
+```typescript
+import * as admin from 'firebase-admin';
+import { PriceFeedService } from './price-feed.service';
+import { NotificationService } from './notification.service';
+
+export class SignalMonitorService {
+  private db = admin.firestore();
+  private priceService = new PriceFeedService();
+  private notifService = new NotificationService();
+
+  async checkAndUpdateSignals(): Promise<void> {
+    console.log('🔍 Checking active signals...');
+    
+    // 1. Obtener todas las señales activas
+    const signalsSnapshot = await this.db
+      .collection('signals')
+      .where('status', 'in', ['active', 'pending'])
+      .get();
+    
+    if (signalsSnapshot.empty) {
+      console.log('No active signals to check');
+      return;
+    }
+
+    // 2. Agrupar símbolos únicos para hacer un solo request de precios
+    const cryptoSymbols: string[] = [];
+    const forexPairs: string[] = [];
+    
+    signalsSnapshot.docs.forEach(doc => {
+      const signal = doc.data();
+      if (signal.market === 'crypto') cryptoSymbols.push(signal.symbol);
+      if (signal.market === 'forex') forexPairs.push(signal.symbol);
+    });
+
+    // 3. Obtener precios actuales
+    const cryptoPrices = await this.priceService.getCryptoPrices(cryptoSymbols);
+
+    // 4. Evaluar cada señal
+    const batch = this.db.batch();
+    const notifications: Promise<void>[] = [];
+
+    for (const doc of signalsSnapshot.docs) {
+      const signal = doc.data();
+      const currentPrice = cryptoPrices.get(signal.symbol);
+      
+      if (!currentPrice) continue;
+
+      const result = this.evaluateSignal(signal, currentPrice);
+      
+      if (result.shouldUpdate) {
+        batch.update(doc.ref, result.updates);
+        
+        // Programar notificación
+        if (result.notificationType) {
+          notifications.push(
+            this.notifService.sendSignalUpdate(
+              signal.symbol,
+              result.notificationType,
+              result.updates
+            )
+          );
+        }
+      }
+    }
+
+    // 5. Aplicar todos los cambios de una vez (más eficiente)
+    await batch.commit();
+    await Promise.all(notifications);
+    
+    console.log(`✅ Checked ${signalsSnapshot.size} signals`);
+  }
+
+  private evaluateSignal(signal: any, currentPrice: number): {
+    shouldUpdate: boolean;
+    updates: any;
+    notificationType?: string;
+  } {
+    const updates: any = {};
+    let notificationType: string | undefined;
+
+    // Verificar Stop Loss
+    if (this.isStopLossHit(signal, currentPrice)) {
+      updates.status = 'closed_loss';
+      updates.closedAt = admin.firestore.FieldValue.serverTimestamp();
+      updates.result = this.calculateResult(signal, currentPrice);
+      notificationType = 'stop_loss';
+      return { shouldUpdate: true, updates, notificationType };
+    }
+
+    // Verificar Take Profits (en orden)
+    const nextTPIndex = signal.currentTP;
+    if (nextTPIndex < signal.takeProfits.length) {
+      const nextTP = signal.takeProfits[nextTPIndex];
+      
+      if (this.isTakeProfitHit(signal, currentPrice, nextTP)) {
+        const isLastTP = nextTPIndex === signal.takeProfits.length - 1;
+        
+        updates.currentTP = nextTPIndex + 1;
+        notificationType = `tp_${nextTPIndex + 1}`;
+        
+        if (isLastTP) {
+          updates.status = 'closed_profit';
+          updates.closedAt = admin.firestore.FieldValue.serverTimestamp();
+          updates.result = this.calculateResult(signal, nextTP);
+        }
+        
+        return { shouldUpdate: true, updates, notificationType };
+      }
+    }
+
+    return { shouldUpdate: false, updates };
+  }
+
+  private isStopLossHit(signal: any, currentPrice: number): boolean {
+    if (signal.type === 'buy') return currentPrice <= signal.stopLoss;
+    if (signal.type === 'sell') return currentPrice >= signal.stopLoss;
+    return false;
+  }
+
+  private isTakeProfitHit(signal: any, currentPrice: number, tp: number): boolean {
+    if (signal.type === 'buy') return currentPrice >= tp;
+    if (signal.type === 'sell') return currentPrice <= tp;
+    return false;
+  }
+
+  private calculateResult(signal: any, exitPrice: number): number {
+    const diff = signal.type === 'buy'
+      ? exitPrice - signal.entryPrice
+      : signal.entryPrice - exitPrice;
+    return (diff / signal.entryPrice) * 100; // % de ganancia/pérdida
+  }
+}
+```
+
+---
+
+### [ ] 5.4 — Cloud Function Scheduled (cada 5 minutos)
+
+`backend/functions/src/index.ts`:
+```typescript
+import * as functions from 'firebase-functions';
+import * as admin from 'firebase-admin';
+import { SignalMonitorService } from './services/signal-monitor.service';
+
+admin.initializeApp();
+
+const signalMonitor = new SignalMonitorService();
+
+// ⚡ Se ejecuta cada 5 minutos automáticamente
+export const monitorSignals = functions
+  .runWith({ timeoutSeconds: 120, memory: '256MB' })
+  .pubsub
+  .schedule('every 5 minutes')
+  .onRun(async (context) => {
+    await signalMonitor.checkAndUpdateSignals();
+  });
+
+// También disparar cuando se crea/actualiza una señal
+export const onSignalCreated = functions.firestore
+  .document('signals/{signalId}')
+  .onCreate(async (snap, context) => {
+    // Activar señal si está en estado pending
+    if (snap.data().status === 'pending') {
+      await snap.ref.update({ status: 'active' });
+    }
+  });
+```
+
+```bash
+# Deploy del backend
+cd backend
+firebase deploy --only functions
+```
+
+💡 **Costo estimado de Firebase Functions:**
+- Plan gratuito (Spark): 125K invocaciones/mes → suficiente para MVP.
+- Cada 5 min = 12 veces/hora × 24h × 30d = ~8,640 invocaciones/mes. Gratis.
+
+⚠️ **Trampas Comunes:**
+- Alpha Vantage free tier tiene límite de 25 req/día para forex. Para producción, usar un tier pagado o cambiar a Finnhub (750 req/min gratis).
+- Si tienes muchas señales activas, hacer batch de precios (una sola request por proveedor) en lugar de una por señal.
+
+---
+
+## ═══════════════════════════════════════════════════════
+## FASE 6: NOTIFICACIONES PUSH (Semana 6)
+## ═══════════════════════════════════════════════════════
+
+**Objetivo:** Usuarios reciben notificación cuando su señal llega a TP o SL.
+
+---
+
+### [ ] 6.1 — Registrar FCM Token en Firestore
+
+En el `auth_repository_impl.dart`, al hacer login:
+```dart
+Future<void> _saveFcmToken(String uid) async {
+  final token = await FirebaseMessaging.instance.getToken();
+  if (token != null) {
+    await _firestore.collection('users').doc(uid).update({
+      'fcmToken': token,
+      'fcmTokenUpdatedAt': FieldValue.serverTimestamp(),
+    });
+  }
+}
+```
+
+---
+
+### [ ] 6.2 — NotificationService en Backend
+
+`backend/functions/src/services/notification.service.ts`:
+```typescript
+import * as admin from 'firebase-admin';
+
+export class NotificationService {
+  private messaging = admin.messaging();
+  private db = admin.firestore();
+
+  async sendSignalUpdate(
+    symbol: string,
+    type: string, // 'tp_1', 'tp_2', 'stop_loss'
+    updates: any
+  ): Promise<void> {
+    // Obtener todos los FCM tokens de usuarios
+    const usersSnapshot = await this.db
+      .collection('users')
+      .where('fcmToken', '!=', null)
+      .get();
+
+    const tokens = usersSnapshot.docs
+      .map(doc => doc.data().fcmToken)
+      .filter(Boolean);
+
+    if (tokens.length === 0) return;
+
+    const notification = this.buildNotification(symbol, type, updates);
+    
+    // Enviar en batches de 500 (límite de FCM)
+    const chunkSize = 500;
+    for (let i = 0; i < tokens.length; i += chunkSize) {
+      const chunk = tokens.slice(i, i + chunkSize);
+      await this.messaging.sendEachForMulticast({
+        tokens: chunk,
+        notification: {
+          title: notification.title,
+          body: notification.body,
+        },
+        data: {
+          type: 'signal_update',
+          symbol,
+          updateType: type,
+        },
+        android: {
+          priority: 'high',
+          notification: { sound: 'default' },
+        },
+        apns: {
+          payload: {
+            aps: { sound: 'default' },
+          },
+        },
+      });
+    }
+  }
+
+  private buildNotification(symbol: string, type: string, updates: any) {
+    if (type === 'stop_loss') {
+      return {
+        title: `⛔ ${symbol} — Stop Loss`,
+        body: `La señal de ${symbol} tocó el Stop Loss`,
+      };
+    }
+    if (type.startsWith('tp_')) {
+      const tpNum = type.split('_')[1];
+      return {
+        title: `✅ ${symbol} — TP${tpNum} alcanzado!`,
+        body: `La señal de ${symbol} llegó al Take Profit ${tpNum} 🎯`,
+      };
+    }
+    return {
+      title: `📊 Actualización: ${symbol}`,
+      body: `Estado de la señal actualizado`,
+    };
+  }
+}
+```
+
+---
+
+### [ ] 6.3 — Manejar notificaciones en Flutter
+
+`lib/features/notifications/notification_handler.dart`:
+```dart
+class NotificationHandler {
+  static Future<void> initialize() async {
+    // Solicitar permiso
+    final settings = await FirebaseMessaging.instance.requestPermission(
+      alert: true, badge: true, sound: true,
+    );
+    
+    if (settings.authorizationStatus == AuthorizationStatus.authorized) {
+      print('Notificaciones autorizadas');
+    }
+
+    // Handler cuando la app está en primer plano
+    FirebaseMessaging.onMessage.listen((RemoteMessage message) {
+      _showLocalNotification(message);
+    });
+
+    // Handler al abrir notificación con app cerrada
+    FirebaseMessaging.onMessageOpenedApp.listen((RemoteMessage message) {
+      _handleNotificationNavigation(message);
+    });
+  }
+
+  static void _handleNotificationNavigation(RemoteMessage message) {
+    final data = message.data;
+    if (data['type'] == 'signal_update') {
+      // Navegar a la señal específica
+      // navigatorKey.currentContext?.go('/signals/${data['signalId']}');
+    }
+  }
+}
+```
+
+---
+
+## ═══════════════════════════════════════════════════════
+## FASE 7: MONETIZACIÓN — FREE vs VIP (Semana 7)
+## ═══════════════════════════════════════════════════════
+
+**Objetivo:** Suscripciones VIP con RevenueCat, UI de upgrade, y control de acceso.
+
+---
+
+### [ ] 7.1 — Configurar RevenueCat
+
+```bash
+# Agregar a pubspec.yaml (ya lo tienes)
+# purchases_flutter: ^8.0.0
+```
+
+En RevenueCat Dashboard:
+1. Crear proyecto
+2. Agregar apps (Android + iOS)
+3. Crear "Entitlement": `vip_access`
+4. Crear productos: `vip_monthly` ($9.99/mes), `vip_yearly` ($79.99/año)
+5. Crear "Offering" con esos productos
+
+---
+
+### [ ] 7.2 — SubscriptionRepository
+
+`lib/features/subscriptions/domain/repositories/subscription_repository.dart`:
+```dart
+abstract class SubscriptionRepository {
+  Future<bool> isUserVip();
+  Future<void> purchaseVip(String packageId);
+  Future<void> restorePurchases();
+  Stream<bool> get vipStatusStream;
+}
+```
+
+`lib/features/subscriptions/data/subscription_repository_impl.dart`:
+```dart
+class SubscriptionRepositoryImpl implements SubscriptionRepository {
+  @override
+  Future<void> purchaseVip(String packageId) async {
+    final offerings = await Purchases.getOfferings();
+    final package = offerings.current?.availablePackages
+        .firstWhere((p) => p.identifier == packageId);
+    
+    if (package != null) {
+      await Purchases.purchasePackage(package);
+      // RevenueCat maneja el receipt y notifica al webhook de Firebase
+    }
+  }
+
+  @override
+  Future<bool> isUserVip() async {
+    final customerInfo = await Purchases.getCustomerInfo();
+    return customerInfo.entitlements.active.containsKey('vip_access');
+  }
+}
+```
+
+---
+
+### [ ] 7.3 — Webhook RevenueCat → Firebase
+
+En RevenueCat Dashboard → Integrations → Firebase:
+- Conectar para que RevenueCat actualice Firestore automáticamente cuando hay una compra.
+
+Esto actualiza `users/{uid}.subscriptionTier = 'vip'` automáticamente.
+
+---
+
+### [ ] 7.4 — Pantalla Premium
+
+La pantalla de upgrade debe tener:
+- Comparativa Free vs VIP (tabla)
+- Precio mensual y anual (con descuento anual resaltado)
+- Lista de beneficios VIP
+- Botón "Empezar 3 días gratis" (si aplica)
+- Restaurar compras
+
+---
+
+## ═══════════════════════════════════════════════════════
+## FASE 8: ADMIN PANEL (Semana 8-9)
+## ═══════════════════════════════════════════════════════
+
+**Objetivo:** El admin puede crear/editar/cerrar señales sin tocar la base de datos manualmente.
+
+---
+
+### [ ] 8.1 — Decidir dónde vive el admin panel
+
+**Opción A — Flutter (recomendado para MVP):**
+- Sección dentro de la app, visible solo para `role == 'admin'`.
+- Pros: ya tienes Flutter, una sola codebase.
+- Cons: no puedes usarlo en desktop fácilmente.
+
+**Opción B — Firebase Console:**
+- Gratis, ya existe.
+- Pros: cero desarrollo.
+- Cons: feo, no tiene tus reglas de negocio.
+
+**Decisión para el MVP:** Opción A. Una pestaña de Admin dentro de la app, controlada por `user.isAdmin`.
+
+---
+
+### [ ] 8.2 — Guard de Admin
+
+```dart
+// En GoRouter
+GoRoute(
+  path: AppRoutes.admin,
+  redirect: (context, state) {
+    final user = ref.read(currentUserProvider);
+    if (user == null || !user.isAdmin) return AppRoutes.home;
+    return null;
+  },
+  builder: (context, state) => const AdminPage(),
+),
+```
+
+---
+
+### [ ] 8.3 — CreateSignalPage (Admin)
+
+Formulario con:
+- Selector de mercado (Crypto/Forex/Stocks)
+- Campo símbolo (con autocompletado de pares populares)
+- Selector BUY/SELL
+- Precio de entrada
+- Stop Loss
+- Hasta 3 TPs
+- Toggle VIP/Free
+- Campo de descripción
+- Upload de imagen (opcional)
+
+Al guardar → `signalRepository.createSignal(signal)` → Firestore → la Cloud Function la detecta y la activa.
+
+---
+
+### [ ] 8.4 — Dashboard Admin
+
+- Lista de señales activas
+- Stats: señales ganadas/perdidas esta semana
+- Lista de usuarios premium
+- Botón "Cerrar señal manualmente"
+
+---
+
+## ═══════════════════════════════════════════════════════
+## FASE 9: FEATURES COMPLEMENTARIAS (Semana 10)
+## ═══════════════════════════════════════════════════════
+
+---
+
+### [ ] 9.1 — Gráficos con TradingView
+
+```dart
+class TradingViewChart extends StatelessWidget {
+  final String symbol; // e.g., "BINANCE:BTCUSDT"
+
+  const TradingViewChart({required this.symbol, super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final html = '''
+    <!DOCTYPE html>
+    <html>
+    <body style="margin:0;background:#0d1117">
+    <div class="tradingview-widget-container">
+      <div id="chart"></div>
+    </div>
+    <script type="text/javascript" 
+      src="https://s3.tradingview.com/tv.js"></script>
+    <script type="text/javascript">
+    new TradingView.widget({
+      "width": "100%",
+      "height": "100%",
+      "symbol": "$symbol",
+      "interval": "H1",
+      "timezone": "Etc/UTC",
+      "theme": "dark",
+      "style": "1",
+      "locale": "es",
+      "hide_top_toolbar": false,
+      "container_id": "chart"
+    });
+    </script>
+    </body>
+    </html>
+    ''';
+
+    return WebViewWidget(
+      controller: WebViewController()
+        ..setJavaScriptMode(JavaScriptMode.unrestricted)
+        ..loadHtmlString(html),
+    );
+  }
+}
+```
+
+---
+
+### [ ] 9.2 — Noticias via API
+
+Usar **CryptoPanic API** (gratuita hasta 1000 req/día):
+
+```dart
+class NewsRepositoryImpl implements NewsRepository {
+  final Dio _dio;
+
+  @override
+  Future<Either<AppFailure, List<NewsEntity>>> getNews({
+    String? currency, // BTC, ETH, etc.
+  }) async {
+    try {
+      final response = await _dio.get(
+        'https://cryptopanic.com/api/v1/posts/',
+        queryParameters: {
+          'auth_token': Env.cryptoPanicToken,
+          'currencies': currency,
+          'filter': 'hot',
+          'public': 'true',
+        },
+      );
+      // mapear response a NewsEntity
+    } catch (e) {
+      return left(ServerFailure());
+    }
+  }
+}
+```
+
+---
+
+## ═══════════════════════════════════════════════════════
+## FASE 10: CALIDAD Y LANZAMIENTO (Semanas 11-14)
+## ═══════════════════════════════════════════════════════
+
+---
+
+### [ ] 10.1 — Testing
+
+```bash
+# Correr todos los tests
+flutter test
+
+# Con cobertura
+flutter test --coverage
+genhtml coverage/lcov.info -o coverage/html
+```
+
+**Tests mínimos obligatorios:**
+- [ ] `LoginUseCase` retorna `AuthFailure` con credenciales incorrectas.
+- [ ] `SignalMonitorService` detecta TP correctamente (unit test en Node.js).
+- [ ] `SignalCard` muestra blur cuando `isVip=true` y usuario es free.
+- [ ] Guard de rutas redirige a `/login` cuando no autenticado.
+
+---
+
+### [ ] 10.2 — Performance
+
+```dart
+// Usar select para evitar rebuilds innecesarios
+// ❌ Mal: reconstruye cuando CUALQUIER cosa del usuario cambia
+final user = ref.watch(currentUserProvider);
+
+// ✅ Bien: solo reconstruye si cambia isVip
+final isVip = ref.watch(currentUserProvider.select((u) => u?.isVip ?? false));
+```
+
+Checklist:
+- [ ] `ListView.builder` (no `Column + for`)
+- [ ] `const` constructors donde sea posible
+- [ ] `CachedNetworkImage` para imágenes
+- [ ] Cancelar streams en `dispose()`
+
+---
+
+### [ ] 10.3 — Configuración de App Stores
+
+**Android (Play Store):**
+```bash
+flutter build appbundle --release
+# Subir el .aab a Google Play Console
+```
+
+**iOS (App Store):**
+```bash
+flutter build ipa --release
+# Subir con Xcode o Transporter
+```
+
+Checklist antes de subir:
+- [ ] Íconos en todas las resoluciones (usar `flutter_launcher_icons`)
+- [ ] Splash screen (usar `flutter_native_splash`)
+- [ ] Capturas de pantalla para las tiendas
+- [ ] Privacy Policy URL (requerido para ambas tiendas)
+- [ ] Descripción de la app
+
+---
+
+### [ ] 10.4 — Seguridad final
+
+- [ ] Reglas de Firestore revisadas (ver Fase 3.5)
+- [ ] API keys en variables de entorno (no hardcodeadas en código)
+- [ ] Certificate pinning (opcional para v1, recomendado para v2)
+- [ ] Ofuscación de código Android: `--obfuscate --split-debug-info`
+
+---
+
+## ═══════════════════════════════════════════════════════
+## 📋 COMANDOS DE REFERENCIA RÁPIDA
+## ═══════════════════════════════════════════════════════
+
+```bash
+# Desarrollo diario
+flutter pub get                              # Instalar deps
+flutter pub run build_runner watch           # Generar código (Freezed/Riverpod)
+flutter pub run build_runner build --delete-conflicting-outputs  # Build limpio
+flutter analyze                              # Detectar errores
+flutter test                                 # Correr tests
+flutter run --debug                          # Correr en debug
+flutter run --profile                        # Correr con profiling
+
+# Limpieza (cuando algo no compila)
+flutter clean && flutter pub get             # Limpiar y reinstalar
+
+# Backend
+cd backend && firebase deploy --only functions  # Deploy de Functions
+firebase functions:log                          # Ver logs del backend
+
+# Build para producción
+flutter build apk --release --split-per-abi    # APK Android
+flutter build appbundle --release              # AAB para Play Store
+flutter build ipa --release                    # iOS
+```
+
+---
+
+## ═══════════════════════════════════════════════════════
+## 📝 PLANTILLAS PARA DOCUMENTOS DE TRAZABILIDAD
+## ═══════════════════════════════════════════════════════
+
+### Plantilla dev_log.md
+```markdown
+# 📅 Dev Log
+
+## [FECHA] — Descripción corta
+**Completado hoy:**
+- [x] Ítem completado
+
+**En progreso:**
+- [~] Ítem en curso
+
+**Problemas encontrados:**
+- Error X → Solución: Y
+
+**Lo que aprendí hoy:**
+- ...
+
+**Mañana empiezo con:**
+- ...
+```
+
+### Plantilla decisions.md
+```markdown
+# 📐 Decisiones Técnicas
+
+## [FECHA] — Título de la decisión
+**Contexto:** Por qué tuve que decidir esto
+**Opciones consideradas:**
+1. Opción A — pros/cons
+2. Opción B — pros/cons
+**Decisión:** Elegí X porque...
+**Consecuencias:** Esto implica que...
+```
+
+---
+
+## 🎯 RESUMEN DE FASES
+
+| Fase | Semana | Objetivo | Criterio de Éxito |
+|------|--------|----------|-------------------|
+| 0 | 1 | Setup y entorno | App vacía en emulador |
+| 1 | 1 | Core architecture | App sin errores con tema y routing |
+| 2 | 2 | Autenticación | Login/logout funcionando |
+| 3 | 3 | Señales domain+data | Stream de Firestore recibido |
+| 4 | 4 | Señales UI | Lista con blur VIP visible |
+| 5 | 5-6 | Backend TP/SL | Función que actualiza señales automáticamente |
+| 6 | 6 | Notificaciones | Push cuando toca TP/SL |
+| 7 | 7 | Monetización | Compra VIP funcionando |
+| 8 | 8-9 | Admin Panel | Admin puede crear señales desde la app |
+| 9 | 10 | Gráficos + Noticias | TradingView chart en detalle de señal |
+| 10 | 11-14 | Calidad y lanzamiento | En App Store y Play Store |
+
+---
+
+> 💡 **Recordatorio:** Este documento es tu red de seguridad. Si te pierdes, vuelve aquí, encuentra el primer `[ ]` sin completar, lee su sección, y ejecuta paso a paso. No necesitas leer todo el documento de golpe — solo la fase en la que estás.
+
+> ✍️ **Mantén vivo este documento:** Cada vez que completes un ítem, cambia `[ ]` por `[x]`. Actualiza el bloque "ESTADO DEL PROYECTO" arriba. Anota lo que aprendiste en `dev_log.md`.
